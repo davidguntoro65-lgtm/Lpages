@@ -1,0 +1,218 @@
+Berikut adalah **Product Requirement Document (PRD)** yang super detail, presisi, dan siap kamu serahkan ke tim eng/developer atau digunakan sebagai blueprint eksekusi SaaS kamu.
+
+---
+
+# 📑 Product Requirement Document (PRD)
+
+| Metadata | Detail |
+| --- | --- |
+| **Product Name** | **UMKM-Site Engine (Multi-Tenant Website Builder)** |
+| **Document Status** | Approved / Ready for Execution |
+| **Author** | Product & Engineering Team |
+| **Target Audience** | UMKM Indonesia (Pasar 1M+ Non-Tech Savvy) |
+| **Pricing Plan Target** | Rp 99.000 / Bulan (Starter) |
+
+---
+
+## 📍 1. Executive Summary & Core Value Proposition
+
+Platform Multi-Tenant Website Builder yang dirancang khusus untuk UMKM Indonesia. Menghilangkan kompleksitas teknis (No-Code, No-Hosting setup) dengan keunggulan lokalitas: **Bahasa Indonesia, Dynamic Local QRIS (via NMID), Seamless WhatsApp Checkout, dan Template Bank yang Terus Diperbarui.**
+
+---
+
+## 🏗️ 2. System Architecture & Multi-Tenancy Design
+
+```text
+                                [ Pembeli / Visitor ]
+                                          │
+                                          ▼
+                            [ Cloudflare Edge / DNS ]
+  (Handles Wildcard *.saasmu.id & Custom Domains via Cloudflare API)
+                                          │
+                  ┌───────────────────────┴───────────────────────┐
+                  ▼                                               ▼
+      [ Main SaaS Platform ]                             [ Tenant Storefront ]
+   (Dashboard, Billing, Engine)                        (Fast SSR/Edge Cached)
+                  │                                               │
+                  └───────────────────────┬───────────────────────┘
+                                          ▼
+                         [ Node.js + Express API Gateway ]
+                                          │
+                                          ▼
+                         [ PostgreSQL Single DB Schema ]
+                          (Isolated by `tenant_id`)
+
+```
+
+### Key Technical Specs:
+
+1. **Multi-Tenancy Model:** *Single Database, Shared Schema* dengan penguncian `tenant_id` pada setiap query database demi efisiensi resource dan kemudahan migrasi.
+2. **Domain Routing Engine:**
+* Subdomain Gratis: `{nama-toko}.saasmu.id` (Wildcard DNS).
+* Custom Domain: Pendaftaran CNAME/A-Record otomatis via **Cloudflare API / Vercel Platforms API**.
+
+
+3. **Storefront Performance:** Storefront publik dipisah dari Admin Builder. Storefront menggunakan sistem Headless SSR/Static Edge Caching agar website tenant dapat diakses di bawah 1.5 detik melalui jaringan HP 3G/4G murah.
+
+---
+
+## ⚡ 3. Feature Breakdown & Functional Requirements
+
+### 3.1. Instant Dynamic QRIS Generator (Killer Feature)
+
+Fitur konversi QRIS Statis milik UMKM menjadi **QRIS Dinamis (Nominal Otomatis)** menggunakan algoritma EMVCo/QRIS Standar Bank Indonesia tanpa perlu API Payment Gateway berbayar.
+
+* **Alur Integrasi Dashboard (UMKM):**
+1. UMKM memasukkan kode **NMID** (Nomor Mitra QRIS dari Bank/GoPay/OVO/ShopeePay) di menu `Pengaturan Pembayaran`.
+2. Sistem melakukan **string parsing & checksum validation (CRC16)** pada string QRIS standar.
+
+
+* **Alur Checkout (Pembeli):**
+1. Pembeli menambah barang ke keranjang (Total misal: Rp 45.000).
+2. Pembeli memilih metode "QRIS Instan".
+3. Engine backend SaaS mengambil string QRIS statis tenant $\rightarrow$ Menyuapkan Payload Tag `54` (Transaction Amount = 45000) $\rightarrow$ Meng kalkulasi ulang checksum **CRC16-CCITT (FFFF)** di Tag `63` $\rightarrow$ Merender String baru menjadi gambar QR Code via Canvas/SVG.
+4. Pembeli tinggal scan via aplikasi m-Banking/E-Wallet apapun, nominal Rp 45.000 **otomatis terisi pas**.
+
+
+
+```text
+[Input NMID/QRIS Statis] ──► [Parse Tag EMVCo] ──► [Inject Tag 54: Total Belanja] ──► [Recalculate Tag 63: CRC16] ──► [Render Dynamic QR Code]
+
+```
+
+---
+
+### 3.2. WhatsApp Direct Checkout Engine
+
+* **Format Output Chat Otomatis:**
+```text
+Halo [Nama Toko], saya mau pesan dari website:
+-----------------------------------------------
+- 2x Kopi Nira Aren (Rp 36.000)
+- 1x Croissant Cokelat (Rp 22.000)
+-----------------------------------------------
+Total Belanja: Rp 58.000
+Status Bayar: [Sudah Scan QRIS / Transfer Manual]
+
+Pengiriman ke:
+Nama: Budi Santoso
+Alamat: Jl. Mawar No. 12, Jakarta
+-----------------------------------------------
+Mohon diproses ya Kak!
+
+```
+
+
+
+---
+
+### 3.3. Dynamic JSON-Driven Template Architecture
+
+Template **TIDAK DI-HARDCODE** dalam repository frontend. Template disimpan sebagai **Data Payload (JSON Schema)** di Database/Storage sehingga tim internal dapat menambah template baru kapan saja tanpa perlu *re-deploy* server.
+
+#### Schema JSON Template (Contoh Structural Format):
+
+```json
+{
+  "template_id": "tpl_kuliner_01",
+  "category": "Kuliner / Cafe",
+  "name": "Kopi Kekinian & Bistro",
+  "theme_config": {
+    "primary_color": "#4A2E2B",
+    "secondary_color": "#E8D8C8",
+    "font_family": "Plus Jakarta Sans"
+  },
+  "sections": [
+    {
+      "id": "hero_1",
+      "type": "HeroBanner",
+      "content": {
+        "title": "Kopi Cita Rasa Lokal",
+        "subtitle": "Seduhan hangat untuk hari yang produktif",
+        "button_text": "Pesan Sekarang",
+        "image_url": "https://cdn.saasmu.id/templates/coffee-hero.jpg"
+      }
+    },
+    {
+      "id": "catalog_grid",
+      "type": "ProductGrid",
+      "content": {
+        "columns": 2,
+        "show_price": true,
+        "show_qr_button": true
+      }
+    }
+  ]
+}
+
+```
+
+---
+
+## 🎨 4. Master Template Bank Blueprint (Initial Release)
+
+Sistem wajib menyediakan **12 Template Spesifik Industri** pada saat peluncuran awal, dengan target *update* 2-4 template baru setiap bulan.
+
+| ID Template | Niche Bisnis | Karakteristik Visual & Fitur Khusus |
+| --- | --- | --- |
+| `TPL-KUL-01` | **Warung & Resto Lokal** | Layout menu ber-kategori (Makanan/Minuman), Tombol WA mengambang, QRIS Pop-up. |
+| `TPL-KUL-02` | **Coffee Shop & Bakery** | Desain aesthetic/minimalis, warna earthy tone, fitur *Pre-Order / Order Pickup*. |
+| `TPL-FAS-01` | **Thrift & Fashion Boutique** | Grid gambar produk besar (Lookbook), pemilih varian ukuran (S/M/L/XL) & warna. |
+| `TPL-JAS-01` | **Cuci Sepatu & Laundry** | Layout pricelist berbasis tabel/list, Form estimasi berat/jumlah pasang sepatu. |
+| `TPL-JAS-02` | **Salon & Barbershop** | Form reservasi tanggal & jam, daftar kapster/stylist, priceless service. |
+| `TPL-JAS-03` | **Bengkel & Servis HP** | Form keluhan/kerusakan barang, lokasi Google Maps interaktif, jam operasional. |
+| `TPL-KLS-01` | **Klinik Beauty & Skincare** | Clean/medical feel, katalog produk skincare + deskripsi bahan (ingredients). |
+| `TPL-KSM-01` | **Seasonal: Hampers Lebaran/Natal** | Banner countdown promo, paket bundling produk, input ucapan di kartu nama. |
+| `TPL-KSM-02` | **Seasonal: Promo 17 Agustusan** | Tema Merah-Putih, komponen *Flash Sale* dengan timer mundur. |
+| `TPL-RET-01` | **Toko Kelontong & Sembako** | Layout katalog rapat (compact), fungsi *Search/Pencarian Produk* cepat. |
+| `TPL-JAS-04` | **Jasa Foto / Fotografer** | Grid galeri portofolio Masonry/Full-width, paket price-list event. |
+| `TPL-EDU-01` | **Jasa Les Private & Kursus** | List kurikulum/materi, daftar pengajar, form pendaftaran murid baru. |
+
+---
+
+## 📊 5. Financial Strategy & Unit Economics
+
+### 5.1. Struktur Pricing Plan
+
+* **Free Plan (Rp 0):** Subdomain `namatoko.saasmu.id`, maksimal 5 Produk, Watermark "Powered by SaaSmu", Pembayaran via WA Manual.
+* **Starter Plan (Rp 99.000 / Bulan):** Custom Domain `.id` gratis, Unlimited Produk, No Watermark, **Dynamic QRIS Generator**, Template Bank Akses Lengkap.
+* **Pro Business (Rp 199.000 / Bulan):** Semua fitur Starter + Analytics Pengunjung, Auto SEO Tagging, Priority WhatsApp Support, Multi-User Admin (2 Staff).
+
+### 5.2. Kalkulasi Margin Bersih per User (Paket Starter)
+
+```text
+  Harga Jual (Starter Plan)         : Rp 99.000 / bulan
+──────────────────────────────────────────────────────────
+  - Biaya Domain .id (Rp 180rb/thn)  : Rp 15.000 / bulan
+  - Server & Database Cost          : Rp  5.000 / bulan
+  - Gateway & System Infrastructure  : Rp  4.000 / bulan
+──────────────────────────────────────────────────────────
+  Margin Bersih per Tenant          : Rp 75.000 / bulan (75.7% Margin)
+
+```
+
+---
+
+## 🛞 6. Release Roadmap & Implementation Plan
+
+```text
+ [ Bulan 1-2: Core MVP ] ──► [ Bulan 3: Monetisasi ] ──► [ Bulan 4-5: Automation ] ──► [ Bulan 6: Scale ]
+  - Multi-tenant DB           - Domain Binding (.id)     - SEO Auto-Generator     - Reseller Program
+  - JSON Template Engine      - Dynamic QRIS Engine      - Visitor Analytics      - Template Marketplace
+  - 12 Template Bank          - Midtrans SaaS Billing    - WA Notification Engine   - Public API
+  - Builder & WA Direct
+
+```
+
+### Milestone Focus:
+
+* **Bulan 1-2 (Core Engine & MVP):** Menyelesaikan arsitektur multi-tenant, 12 Master Template awal, dan sistem drag-and-drop/editor sederhana.
+* **Bulan 3 (Monetization & Killer Feature):** Peluncuran fitur Dynamic QRIS Generator (NMID parsing), pendaftaran custom domain otomatis via Cloudflare API, dan payment billing SaaS.
+* **Bulan 4-5 (Retention & SEO):** Integrasi SEO metadata otomatis untuk Google Indexing, dashboard analitik pengunjung toko sederhana.
+* **Bulan 6 (Scaling & Distribution):** Peluncuran Sistem Afiliasi/Reseller (Freelancer dapat komisi 30% per rekrut UMKM) dan Template Marketplace untuk Kreator Eksternal.
+
+---
+
+PRD ini sudah **sepenuhnya mencakup** aspek teknis arsitektur, spesifikasi fitur killer QRIS, strategi data template JSON, 12 master template bank, kalkulasi bisnis, hingga roadmap eksekusi.
+
+Dokumen ini bisa langsung dijadikan acuan utama dalam pengembangan sistem!
